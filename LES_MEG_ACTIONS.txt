@@ -1,0 +1,42 @@
+GitHub Actions for Elektra E-Link Manager
+========================================
+
+Pakk ut i roten av elink-flasher-prosjektet (samme mappe som main.py).
+Filer: .github/workflows/publish.yml og scripts/publish_launcher.py.
+Behold eksisterende config.py, installer.iss, palette.py, ELink.ico og build.bat.
+
+1. GitHub: Settings -> Developer settings -> Personal access tokens ->
+   Fine-grained tokens -> Generate new token.
+   Velg kun XxD4rkNoahtorious666xX/ElektraLauncher.
+   Repository permissions: Contents -> Read and write.
+   Velg utløpsdato, opprett token. Ikke legg token i kildekode eller commit.
+2. Åpne XxD4rkNoahtorious666xX/Elektra-Link-Flasher:
+   Settings -> Secrets and variables -> Actions -> New repository secret.
+   Name: LAUNCHER_TOKEN. Value: tokenet.
+3. Pass på at .gitignore ekskluderer Output/, output/, setup/, dist/, build/,
+   .venv/ og __pycache__/. Ikke commit ferdigbygde installere.
+4. Commit begge filene og push til main. Workflowen starter automatisk.
+   Hvis kildekoderepoet har et annet navn, endre SOURCE i scriptet.
+5. Se Actions -> Bygg og publiser E-Link Manager.
+
+Jobber: version -> build (Windows x64) -> publish (Ubuntu).
+Første versjon er VERSION fra config.py (2.2.0 i opprinnelig prosjekt).
+Etter en vellykket release brukes siste elink-v-tag og katalogversjon:
+vanlig commit = patch; minor: og major: velger større økning.
+Manuelt Run workflow fra main har valgene auto, patch, minor, major.
+En allerede publisert source_commit hoppes over.
+Versjon settes i byggkopien, ikke tilbake i git. Release/tag er autoritativ.
+Programmet registreres automatisk som elink hvis det ikke finnes i katalogen.
+Release: ElektraLauncher -> elink-vX.Y.Z -> elink_Setup.exe.
+Updaterer programs.json med SHA256, størrelse, AppId og kildecommit. Andre
+programoppføringer beholdes; katalogen oppdateres med forventet Git SHA.
+Release opprettes først, og katalogen får aldri pekere til en uferdig release.
+Hvis oppdateringen av katalogen feiler etter vellykket release, ligger releasen
+igjen; en ny kjøring velger høyere versjon. Ikke slett tidligere assets uten å
+kontrollere at programs.json ikke refererer til dem.
+Hvis main er beskyttet i launcher-repoet, må den autoriserte publiseringskontoen
+ha adgang til å oppdatere programs.json; ikke gi tokenet bredere tilgang.
+Innstillinger og firmware.json endres ikke.
+
+Lokalt validert YAML og Python, med simulert versjonsvalg og katalogoppdatering.
+Ikke kjørt ekte GitHub Actions eller testet Windows-installasjonsfilen.

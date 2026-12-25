@@ -61,7 +61,7 @@ def page(title,sub):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Elektra E-Link Manager")
+        self.setWindowTitle("E-Link Manager")
         self.resize(1120,760);self.setMinimumSize(850,620)
         ico=app_icon()
         if not ico.isNull():self.setWindowIcon(ico)
@@ -603,7 +603,7 @@ class Window(QMainWindow):
 
 if __name__=="__main__":
     set_windows_app_id()
-    app=QApplication(sys.argv);app.setApplicationName("Elektra E-Link Manager");app.setApplicationVersion(VERSION)
+    app=QApplication(sys.argv);app.setApplicationName("E-Link Manager");app.setApplicationVersion(VERSION)
     ico=app_icon()
     if not ico.isNull():app.setWindowIcon(ico)
     theme.apply(app);window=Window();window.show();sys.exit(app.exec())

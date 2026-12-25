@@ -1,6 +1,6 @@
-#define MyAppName "Elektra E-Link Manager"
+#define MyAppName "E-Link Manager"
 #define MyAppVersion "2.2.0"
-#define MyAppExeName "Elektra E-Link Manager.exe"
+#define MyAppExeName "E-Link Manager.exe"
 #define MyAppId "Elektra.ELinkManager"
 
 [Setup]
@@ -13,7 +13,7 @@ DefaultGroupName=Elektra
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=Output
-OutputBaseFilename=Elektra_E-Link_Manager_Setup
+OutputBaseFilename=E-Link_Manager_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
