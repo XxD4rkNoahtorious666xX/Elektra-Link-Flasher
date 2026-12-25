@@ -1,0 +1,150 @@
+name: Bygg og publiser E-Link Manager
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Versjonsøkning
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elink-manager-publish
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.select.outputs.version }}
+      skip: ${{ steps.select.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Velg neste versjon
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Opprett LAUNCHER_TOKEN som Actions Secret i Elektra-Link-Flasher."
+            exit 1
+          fi
+          python scripts/publish_launcher.py prepare --bump "$BUMP"
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+      QT_QPA_PLATFORM: offscreen
+      QTWEBENGINE_DISABLE_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Sett versjon i programmet og installasjonsfilen
+        run: python scripts/publish_launcher.py apply-version "$env:APP_VERSION"
+      - name: Installer Python-avhengigheter
+        run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+      - name: Kjør tester
+        run: python -m unittest discover -s tests -v
+      - name: Bygg programmet
+        shell: pwsh
+        run: |
+          $argsList = @(
+            '--noconfirm', '--clean', '--onedir', '--windowed',
+            '--name', 'Elektra E-Link Manager',
+            '--hidden-import', 'PySide6.QtWebEngineWidgets',
+            '--hidden-import', 'PySide6.QtWebEngineCore',
+            '--collect-all', 'esptool',
+            '--collect-all', 'serial',
+            '--collect-all', 'zeroconf',
+            '--copy-metadata', 'esptool'
+          )
+          if (Test-Path 'ELink.ico') {
+            $argsList += @('--icon=ELink.ico', '--add-data=ELink.ico;.')
+          }
+          python -m PyInstaller @argsList main.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed: $LASTEXITCODE" }
+          if (Test-Path 'ELink.ico') {
+            Copy-Item ELink.ico 'dist/Elektra E-Link Manager/ELink.ico' -Force
+          }
+          if (!(Test-Path 'dist/Elektra E-Link Manager/Elektra E-Link Manager.exe')) {
+            throw 'Fant ikke programfilen.'
+          }
+      - name: Bygg installer med Inno Setup
+        shell: pwsh
+        run: |
+          function Find-ISCC {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+              foreach ($version in @(7,6)) {
+                $candidate = Join-Path $root "Inno Setup $version/ISCC.exe"
+                if (Test-Path $candidate) { return $candidate }
+              }
+            }
+          }
+          $iscc = Find-ISCC
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup install failed" }
+            $iscc = Find-ISCC
+          }
+          if (!$iscc) { throw 'Fant ikke ISCC.exe' }
+          $out = Join-Path $env:RUNNER_TEMP 'elink-release'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & $iscc "/O$out" '/Felink_Setup' 'installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
+          if (!(Test-Path (Join-Path $out 'elink_Setup.exe'))) {
+            throw 'Fant ikke ferdig installer.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elink-installer
+          path: ${{ runner.temp }}/elink-release/elink_Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: elink-installer
+          path: release-assets
+      - name: Publiser i ElektraLauncher og oppdater katalog
+        env:
+          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: python scripts/publish_launcher.py publish "$APP_VERSION" release-assets/elink_Setup.exe
