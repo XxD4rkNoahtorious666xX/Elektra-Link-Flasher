@@ -37,7 +37,10 @@ class BackendTests(unittest.TestCase):
     def test_args(self):
         args = f.flash_args("COM4", "esp32", 460800, [f.Part(65536, self.bin)])
         self.assertEqual(args[:7], ["--chip","esp32","--port","COM4","--baud","460800","write_flash"])
-        self.assertEqual(args[-2:], ["0x10000",str(self.bin)])
+        self.assertEqual(args[-2], "0x10000")
+        # Windows may return a different spelling of the same absolute path
+        # (e.g. a short temporary-directory name). Compare normalized paths.
+        self.assertEqual(Path(args[-1]).resolve(), self.bin.resolve())
         self.assertNotIn("--erase-all", args)
         self.assertIn("--erase-all", f.flash_args("COM4", "auto", 115200,[f.Part(0,self.bin)], True))
     def test_sector_overlap(self):
