@@ -1,0 +1,5 @@
+"""Standardinnstillinger for E-Link."""
+VERSION = "2.2.0"
+APP_ID = "Elektra.ELinkManager"
+REPO = "XxD4rkNoahtorious666xX/Elektra-Link-Firmware"
+CATALOG_URL = f"https://raw.githubusercontent.com/{REPO}/main/firmware.json"

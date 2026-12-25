@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "repo": "XxD4rkNoahtorious666xX/Elektra-Link-Firmware",
+  "firmware": [
+    {
+      "id": "elink",
+      "name": "E-Link",
+      "version": "0.2.0",
+      "chip": "esp32",
+      "tag": "v0.2.0",
+      "baud": 460800,
+      "enabled": false,
+      "files": [
+        {
+          "asset": "elink-esp32-full.bin",
+          "offset": "0x0",
+          "sha256": "ERSTATT_MED_FILENS_SHA256"
+        }
+      ]
+    }
+  ]
+}

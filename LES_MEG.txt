@@ -1,0 +1,7 @@
+E-Link Manager 2.2.0 – oppdatering av USB og statuslinje
+
+Pakk ut i den eksisterende prosjektmappen og erstatt main.py og usb_protocol.py.
+Testfilene er valgfrie. Behold palette.py, ELink.ico, config.py og øvrige filer.
+Start på nytt. Hvis ESP-en mister COM-porten under omstart, vent til porten er synlig og trykk Koble til monitor igjen.
+Statuslinjen bruker den eksisterende paletten.
+Testet med simulerte USB-feil, ikke fysisk ESP32 på Windows.
