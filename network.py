@@ -1,5 +1,5 @@
-"""Discover E-Link using mDNS and its existing read-only status endpoint."""
-from dataclasses import dataclass
+"""Discover native E-Link peers using the library, plus legacy mDNS devices."""
+from dataclasses import dataclass, replace
 import ipaddress
 import json
 import time
@@ -16,6 +16,13 @@ class Device:
     chip: str = ""
     version: str = ""
     state: str = "Online"
+    elink_id: str = ""
+    web_available: bool = True
+    connect_port: int = 0
+
+    @property
+    def key(self):
+        return (self.ip, self.elink_id, self.connect_port)
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -33,13 +40,23 @@ def get_status(ip, advertised=None):
             if len(raw)>65536:
                 return None
             data=json.loads(raw)
-        if not isinstance(data, dict) or not all(k in data for k in ("version","chip","hostname","name","apName","serverIp","inputs","adminEnabled")):
+        # Firmware 0.2 used serverIp; 0.3 uses native E-Link identity;
+        # 0.4 replaces the single destination with a targets list.
+        if not isinstance(data, dict) or not all(k in data for k in
+                ("version", "chip", "hostname", "name", "apName", "inputs", "adminEnabled")):
+            return None
+        if not isinstance(data["inputs"], list):
+            return None
+        legacy = isinstance(data.get("serverIp"), str)
+        native = isinstance(data.get("elinkId"), str) and type(data.get("searchPort")) is int
+        if not (legacy or native):
             return None
         if data.get("chip") not in ("ESP32","ESP32-S3","ESP32-C3"):
             return None
         if not all(isinstance(data.get(k),str) for k in ("name","hostname","version","chip")):
             return None
-        return Device(data["name"],data["hostname"],ip,data["chip"],data["version"])
+        return Device(data["name"],data["hostname"],ip,data["chip"],data["version"],
+                      elink_id=data.get("elinkId", "") if native else "")
     except HTTPError as e:
         realm=e.headers.get("WWW-Authenticate","").lower()
         if e.code==401 and "e-link" in realm:
@@ -50,7 +67,7 @@ def get_status(ip, advertised=None):
         pass
     return None
 
-def discover(duration=3.0):
+def discover_mdns(duration=3.0):
     from zeroconf import Zeroconf, ServiceBrowser, IPVersion
     found=set()
     lock=threading.Lock()
@@ -98,3 +115,63 @@ def discover(duration=3.0):
         for browser in browsers:
             browser.cancel()
         zc.close()
+
+
+@dataclass
+class ScanResult:
+    devices: list[Device]
+    warnings: list[str]
+
+
+def discover(search_port=25001, duration=6.0):
+    """Use the actual E-Link library for UDP discovery, enrich via HTTP.
+
+    mDNS is a compatibility fallback for devices without broadcasts.
+    This function is called in the Manager's background worker.
+    """
+    from elink import discover_peers
+    warnings = []
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        native_job = workers.submit(discover_peers, search_port, duration)
+        mdns_job = workers.submit(discover_mdns)
+        try:
+            peers = native_job.result()
+        except OSError as exc:
+            peers = []
+            warnings.append(f"E-Link UDP {search_port}: {exc}")
+        try:
+            mdns = mdns_job.result()
+        except Exception as exc:
+            mdns = []
+            warnings.append(f"mDNS: {exc}")
+
+    # Match HTTP details to the same ID when known; never assign a different
+    # discovered peer the web interface of an unrelated ESP on the same IP.
+    mdns_by_ip = {d.ip: d for d in mdns}
+    ips = {p.ip for p in peers}
+    def probe(ip):
+        try:
+            return ip, get_status(ip)
+        except ValueError:
+            return ip, None
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        http = dict(pool.map(probe, ips))
+    used = set()
+    devices = []
+    for peer in peers:
+        d = http.get(peer.ip) or mdns_by_ip.get(peer.ip)
+        # Protected HTTP devices don't expose their ID. Avoid assigning
+        # an ambiguous address to multiple E-Link peers.
+        same_ip_count = sum(p.ip == peer.ip for p in peers)
+        matched = d and (d.elink_id == peer.elink_id or (not d.elink_id and same_ip_count == 1))
+        if matched:
+            devices.append(replace(d, elink_id=peer.elink_id, connect_port=peer.connect_port))
+            used.add(peer.ip)
+        else:
+            devices.append(Device(peer.elink_id, "", peer.ip, state="E-Link oppdaget",
+                                  elink_id=peer.elink_id, web_available=False,
+                                  connect_port=peer.connect_port))
+    for ip, d in mdns_by_ip.items():
+        if ip not in used:
+            devices.append(d)
+    return ScanResult(sorted(devices, key=lambda d: (d.name.casefold(), d.ip, d.elink_id)), warnings)

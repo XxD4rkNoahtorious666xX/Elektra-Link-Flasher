@@ -10,7 +10,7 @@ import threading
 import time
 import tempfile
 from pathlib import Path
-from PySide6.QtCore import Qt,QTimer,QSize
+from PySide6.QtCore import Qt,QTimer,QSize,QSettings
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QFrame,QVBoxLayout,QHBoxLayout,QFormLayout,
     QLabel,QPushButton,QComboBox,QProgressBar,QPlainTextEdit,QStackedWidget,QTableWidget,QTableWidgetItem,
     QHeaderView,QLineEdit,QSpinBox,QMessageBox,QFileDialog,QInputDialog,QCheckBox,QScrollArea,QTabWidget,
@@ -61,7 +61,7 @@ def page(title,sub):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("E-Link Manager")
+        self.setWindowTitle("Elektra E-Link Manager")
         self.resize(1120,760);self.setMinimumSize(850,620)
         ico=app_icon()
         if not ico.isNull():self.setWindowIcon(ico)
@@ -237,20 +237,29 @@ class Window(QMainWindow):
         self.stack.addWidget(w)
 
     def make_network(self):
-        w,l=page("Enheter på nettverket","Oppdager E-Link via mDNS og kontrollerer enhetenes status.")
+        w,l=page("Enheter på nettverket","Oppdager E-Link-enheter via bibliotekets UDP-discovery.")
         self.network_status=label("Klar.","muted")
         self.scan_button=button("Oppdater",self.scan,True)
         self.auto_refresh=QCheckBox("Automatisk oppdatering");self.auto_refresh.setChecked(True)
         l.addLayout(row(self.network_status,None,self.auto_refresh,self.scan_button))
-        self.table=QTableWidget(0,6);self.table.setHorizontalHeaderLabels(["Navn","IP-adresse","Vertsnavn","Brikke","Firmware","Status"])
+        self.search_port=QSpinBox();self.search_port.setRange(1,65535)
+        self.search_port.setValue(QSettings("Elektra","E-Link Manager").value("searchPort",25001,type=int))
+        self.search_port.setToolTip("Samme UDP-søkeport som E-Link-enhetene.")
+        self.search_port.valueChanged.connect(lambda port:QSettings("Elektra","E-Link Manager").setValue("searchPort",port))
+        l.addLayout(row(label("Søkeport (UDP)"),self.search_port,None))
+        l.addWidget(label("Søkeporten må være lik på alle E-Link-enheter du vil oppdage. Eldre ESP-er kan også oppdages via mDNS.","muted"))
+        self.table=QTableWidget(0,7);self.table.setHorizontalHeaderLabels(["Navn","E-Link-ID","IP-adresse","Vertsnavn","Brikke","Firmware","Status"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows);self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.cellDoubleClicked.connect(lambda *_:self.open_web());l.addWidget(self.table,1)
         self.manual_ip=QLineEdit();self.manual_ip.setPlaceholderText("IP-adresse, f.eks. 192.168.1.42")
         self.manual_button=button("Finn IP",self.find_ip)
-        l.addLayout(row(self.manual_ip,self.manual_button,button("Åpne webgrensesnitt",self.open_web,True)))
-        l.addWidget(label("mDNS kan være blokkert mellom VLAN eller på gjestenett. Bruk Finn IP hvis en enhet ikke vises.","muted"))
+        self.open_web_button=button("Åpne webgrensesnitt",self.open_web,True)
+        self.open_web_button.setEnabled(False)
+        self.table.itemSelectionChanged.connect(self.update_web_button)
+        l.addLayout(row(self.manual_ip,self.manual_button,self.open_web_button))
+        l.addWidget(label("Søk gjelder lokalnettet. Bruk Finn IP hvis UDP/mDNS er blokkert. E-Link-enheter uten HTTP vises også, men har ikke et bekreftet webgrensesnitt.","muted"))
         self.stack.addWidget(w)
 
     def make_web(self):
@@ -449,8 +458,9 @@ class Window(QMainWindow):
         if self.scanning:return
         self.scanning=True;self.scan_button.setEnabled(False);self.manual_button.setEnabled(False);self.network_status.setText("Søker på nettverket …")
         self.update_connection_bar()
+        port=self.search_port.value();self.search_port.setEnabled(False)
         def run():
-            try:self.emit("scan_done",network.discover())
+            try:self.emit("scan_done",network.discover(search_port=port))
             except Exception as e:self.emit("scan_error",str(e))
         threading.Thread(target=run,daemon=True).start()
     def auto_scan(self):
@@ -466,15 +476,30 @@ class Window(QMainWindow):
             except Exception as e:self.emit("scan_error",str(e))
         threading.Thread(target=run,daemon=True).start()
     def show_devices(self):
-        self.table.setRowCount(len(self.devices))
-        for i,d in enumerate(sorted(self.devices.values(),key=lambda v:v.name.casefold())):
-            for j,value in enumerate((d.name,d.ip,d.hostname,d.chip,d.version,d.state)):self.table.setItem(i,j,QTableWidgetItem(value))
+        selected=self.selected_device()
+        self.table.clearSelection()
+        self.visible_devices=sorted(self.devices.values(),key=lambda v:(v.name.casefold(),v.ip,v.elink_id))
+        self.table.setRowCount(len(self.visible_devices))
+        for i,d in enumerate(self.visible_devices):
+            for j,value in enumerate((d.name,d.elink_id or "—",d.ip,d.hostname,d.chip,d.version,d.state)):
+                self.table.setItem(i,j,QTableWidgetItem(value))
+            if selected and d.key==selected.key:self.table.selectRow(i)
+        self.update_web_button()
         self.network_status.setText(f"{len(self.devices)} E-Link-enheter funnet.")
         self.update_connection_bar()
-    def open_web(self):
+    def selected_device(self):
         rownum=self.table.currentRow()
-        if rownum>=0:
-            ip=self.table.item(rownum,1).text()
+        devices=getattr(self,"visible_devices",[])
+        if self.table.selectedItems() and 0<=rownum<len(devices):
+            return devices[rownum]
+        return None
+    def update_web_button(self):
+        device=self.selected_device()
+        self.open_web_button.setEnabled(bool(device and device.web_available))
+    def open_web(self):
+        device=self.selected_device()
+        if device and device.web_available:
+            ip=device.ip
             self.web_kind="network";self.web_target=ip;self.web_loaded=None
             self.update_connection_bar()
             self.web_label.setText("Lokalnett · "+ip)
@@ -556,10 +581,17 @@ class Window(QMainWindow):
             if k=="progress":self.progress.setValue(max(self.progress.value(),int(v)));continue
             if k=="release":self.fw_info.setText(f"E-Link {v[1]} · {sb.DISPLAY[v[0]]}");continue
             if k.startswith("scan_") or k=="ip_done":
-                self.scanning=False;self.scan_button.setEnabled(True);self.manual_button.setEnabled(True)
-                if k=="scan_done":self.network_checked=True;self.devices={d.ip:d for d in v};self.show_devices()
+                self.scanning=False;self.scan_button.setEnabled(True);self.manual_button.setEnabled(True);self.search_port.setEnabled(True)
+                if k=="scan_done":
+                    self.network_checked=True;self.devices={d.key:d for d in v.devices};self.show_devices()
+                    if v.warnings:self.network_status.setText(f"{len(self.devices)} enheter. "+"; ".join(v.warnings))
                 elif k=="ip_done":
-                    if v:self.network_checked=True;self.devices[v.ip]=v;self.show_devices()
+                    if v:
+                        self.network_checked=True
+                        # Upgrade matching row from a passive discovery, if present.
+                        matches=[d for d in self.devices.values() if d.ip==v.ip and d.elink_id==v.elink_id]
+                        for d in matches:self.devices.pop(d.key,None)
+                        self.devices[v.key]=v;self.show_devices()
                     else:self.network_status.setText("Ingen bekreftet E-Link på IP-adressen.")
                 else:self.network_status.setText("Søk mislyktes: "+v)
                 self.update_connection_bar()
@@ -603,7 +635,7 @@ class Window(QMainWindow):
 
 if __name__=="__main__":
     set_windows_app_id()
-    app=QApplication(sys.argv);app.setApplicationName("E-Link Manager");app.setApplicationVersion(VERSION)
+    app=QApplication(sys.argv);app.setApplicationName("Elektra E-Link Manager");app.setApplicationVersion(VERSION)
     ico=app_icon()
     if not ico.isNull():app.setWindowIcon(ico)
     theme.apply(app);window=Window();window.show();sys.exit(app.exec())

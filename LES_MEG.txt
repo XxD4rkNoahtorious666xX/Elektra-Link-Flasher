@@ -1,7 +1,35 @@
-E-Link Manager 2.2.0 – oppdatering av USB og statuslinje
+E-Link Manager – nettverksoppdatering
 
-Pakk ut i den eksisterende prosjektmappen og erstatt main.py og usb_protocol.py.
-Testfilene er valgfrie. Behold palette.py, ELink.ico, config.py og øvrige filer.
-Start på nytt. Hvis ESP-en mister COM-porten under omstart, vent til porten er synlig og trykk Koble til monitor igjen.
-Statuslinjen bruker den eksisterende paletten.
-Testet med simulerte USB-feil, ikke fysisk ESP32 på Windows.
+Denne pakken er en oppdatering for den tilgjengelige Manager 2.2.0-koden,
+inkludert endringene for seriell monitor. Den endrer ikke firmware på ESP.
+
+1. Lukk Manager.
+2. Ta sikkerhetskopi av main.py, network.py og requirements.txt i
+   Manager-prosjektet, særlig hvis du har endret dem selv.
+3. Pakk ut denne ZIP-filen i Manager-prosjektmappen (der main.py ligger).
+   Erstatt main.py, network.py og requirements.txt, og behold vendor-mappen.
+   Hvis requirements.txt har egne tillegg, behold disse og legg til linjen
+   ./vendor/elektra_elink-0.2.0-py3-none-any.whl
+4. Kjør start.bat. Den installerer biblioteket i samme .venv som Manager.
+   For nytt installasjonsprogram: kjør eksisterende build.bat.
+5. Åpne Nettverk, velg samme søkeport som ESP/ECS (standard 25001).
+   Trykk Oppdater og vent minst seks sekunder.
+
+Nettverk bruker discover_peers() fra elektra-elink 0.2.0, som passivt lytter
+etter den ordinære E-Link-discovery-protokollen. Ingen ekstra E-Link-ID
+annonseres og ingen TCP-lytteport bindes under søket. Manager viser også
+mDNS-oppdagede enheter (for eksempel eldre firmware eller firmware med bare
+TCP-mål), og bruker HTTP /api/status for å bekrefte ESP-webgrensesnittet.
+E-Link-enheter uten bekreftet webgrensesnitt kan vises, men kan ikke åpnes
+med webknappen. E-Link-ID-er med samme IP, men ulike TCP-porter, kan vises
+på egne rader. UDP-advertisement er ikke en autentisert identitetskontroll.
+
+Firmwaren v0.4.0 annonserer native E-Link bare når E-Link-mål er konfigurert
+og WiFi er tilkoblet. Derfor er mDNS fremdeles nyttig. Ingen firmwareendring
+eller flashing kreves for denne Manager-rettelsen.
+
+Det oppdaterte Python-bibliotekets kildekode og installasjons-wheel er
+inkludert under vendor/. Bibliotekets eksisterende API og protokoll er
+beholdt. Den nye funksjonen er et tillegg.
+Original Manager-UI og Windows-bygget er ikke testet på fysisk PC/ESP32
+i dette miljøet; passiv UDP, parsing og kompatibilitet er testet lokalt.

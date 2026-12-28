@@ -54,6 +54,16 @@ class NetworkTests(unittest.TestCase):
             self.assertEqual((found.name,found.ip),("Bar","192.168.1.22"))
             op.return_value.open.return_value.__enter__.return_value.read.return_value=b'{"name":"Printer"}'
             self.assertIsNone(network.get_status("192.168.1.22"))
+    def test_firmware_04(self):
+        d={"version":"0.4.0","chip":"ESP32","name":"Bar","hostname":"bar","apName":"E-Link",
+           "elinkId":"ESP-Bar","searchPort":25001,"targets":[],"inputs":[],"adminEnabled":False}
+        with patch("network.build_opener") as op:
+            op.return_value.open.return_value.__enter__.return_value.read.return_value=json.dumps(d).encode()
+            found=network.get_status("192.168.1.22")
+            self.assertEqual((found.name,found.version),("Bar","0.4.0"))
+            del d["elinkId"]
+            op.return_value.open.return_value.__enter__.return_value.read.return_value=json.dumps(d).encode()
+            self.assertIsNone(network.get_status("192.168.1.22"))
     def test_protected(self):
         with patch("network.build_opener") as op:
             op.return_value.open.side_effect=HTTPError("http://192.168.1.3",401,"Unauthorized",{"WWW-Authenticate":'Basic realm="E-Link"'},None)
