@@ -4,6 +4,7 @@ if __name__=="__main__" and len(sys.argv)>2 and sys.argv[1]=="--esptool-worker":
     from flasher import worker_main
     raise SystemExit(worker_main(sys.argv[2:]))
 
+
 import json
 import queue
 import threading
