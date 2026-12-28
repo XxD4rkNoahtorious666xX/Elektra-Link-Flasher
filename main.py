@@ -26,6 +26,7 @@ from usb_protocol import UsbSession
 from web_bridge import Bridge
 from device_web import DeviceView
 import network
+from library_page import LibraryPage
 from config import VERSION,CATALOG_URL
 
 def label(text="",name=""):
@@ -103,9 +104,10 @@ class Window(QMainWindow):
         nav_content=QWidget();nav_content.setObjectName("navContents")
         group_layout=QVBoxLayout(nav_content);group_layout.setContentsMargins(0,4,0,6);group_layout.setSpacing(4)
         self.stack=QStackedWidget()
-        self.nav=[None]*6
-        self.nav_kinds=["download","usb","network","settings","web","monitor"]
+        self.nav=[None]*7
+        self.nav_kinds=["download","usb","network","settings","web","monitor","download"]
         groups=[("ENHETER",[(0,"Installasjon"),(1,"USB-konfigurasjon"),(2,"Nettverk"),(4,"Webgrensesnitt")]),
+                ("UTVIKLING",[(6,"Biblioteker")]),
                 ("SYSTEM",[(5,"Seriell monitor"),(3,"Avansert")])]
         for heading,items in groups:
             group_layout.addSpacing(8)
@@ -124,6 +126,8 @@ class Window(QMainWindow):
         self.make_advanced()
         self.make_web()
         self.make_monitor()
+        self.library_page=LibraryPage(self)
+        self.stack.addWidget(self.library_page)
         self.make_connection_bar(root_layout)
         self.monitor_toggle.toggled.connect(self.update_connection_bar)
         self.navigate(0)
@@ -186,6 +190,7 @@ class Window(QMainWindow):
             b.setChecked(i==j)
             b.setIcon(nav_icon(self.nav_kinds[j],palette.ACCENT if i==j else palette.MUTED))
         if i==2 and not self.devices and not self.scanning:self.scan()
+        if i==6:self.library_page.activate()
 
     def make_install(self):
         w,l=page("Installer E-Link","Koble til ESP32 med USB og trykk Download.")
@@ -627,7 +632,7 @@ class Window(QMainWindow):
             if k=="error" and self.stack.currentIndex()==5:self.monitor_status.setText(text)
 
     def closeEvent(self,event):
-        if self.busy:
+        if self.busy or self.library_page.busy:
             QMessageBox.information(self,"Operasjon pågår","Vent til operasjonen er ferdig.");event.ignore();return
         if self.session:self.disconnect_usb()
         # A stalled driver must not prevent the window from closing.
