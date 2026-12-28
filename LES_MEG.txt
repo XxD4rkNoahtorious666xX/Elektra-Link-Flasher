@@ -1,35 +1,16 @@
-E-Link Manager – nettverksoppdatering
+E-Link Manager – oppgavelinjeikon
 
-Denne pakken er en oppdatering for den tilgjengelige Manager 2.2.0-koden,
-inkludert endringene for seriell monitor. Den endrer ikke firmware på ESP.
+1. Kopier ELink.ico og app_icon.py til Manager-prosjektet, samme mappe som main.py.
+   Erstatt app_icon.py. Ingen endringer i main.py eller versjonsnummer kreves.
+2. Lukk Manager og kjør build.bat på nytt. Installer den nye Setup-filen.
+   Den eksisterende build.bat fra Manager 2.2 inkluderer allerede disse
+   PyInstaller-argumentene når ELink.ico finnes:
+       --icon=ELink.ico --add-data=ELink.ico;.
+   Den kopierer også ELink.ico til dist-mappen. Hvis du bruker et eget
+   byggeskript, må ikonargumentene være med i det.
+3. Hvis Windows viser et gammelt ikon på en festet snarvei, fjern programmet
+   fra oppgavelinjen. Åpne den nyinstallerte Manager og fest den på nytt.
 
-1. Lukk Manager.
-2. Ta sikkerhetskopi av main.py, network.py og requirements.txt i
-   Manager-prosjektet, særlig hvis du har endret dem selv.
-3. Pakk ut denne ZIP-filen i Manager-prosjektmappen (der main.py ligger).
-   Erstatt main.py, network.py og requirements.txt, og behold vendor-mappen.
-   Hvis requirements.txt har egne tillegg, behold disse og legg til linjen
-   ./vendor/elektra_elink-0.2.0-py3-none-any.whl
-4. Kjør start.bat. Den installerer biblioteket i samme .venv som Manager.
-   For nytt installasjonsprogram: kjør eksisterende build.bat.
-5. Åpne Nettverk, velg samme søkeport som ESP/ECS (standard 25001).
-   Trykk Oppdater og vent minst seks sekunder.
-
-Nettverk bruker discover_peers() fra elektra-elink 0.2.0, som passivt lytter
-etter den ordinære E-Link-discovery-protokollen. Ingen ekstra E-Link-ID
-annonseres og ingen TCP-lytteport bindes under søket. Manager viser også
-mDNS-oppdagede enheter (for eksempel eldre firmware eller firmware med bare
-TCP-mål), og bruker HTTP /api/status for å bekrefte ESP-webgrensesnittet.
-E-Link-enheter uten bekreftet webgrensesnitt kan vises, men kan ikke åpnes
-med webknappen. E-Link-ID-er med samme IP, men ulike TCP-porter, kan vises
-på egne rader. UDP-advertisement er ikke en autentisert identitetskontroll.
-
-Firmwaren v0.4.0 annonserer native E-Link bare når E-Link-mål er konfigurert
-og WiFi er tilkoblet. Derfor er mDNS fremdeles nyttig. Ingen firmwareendring
-eller flashing kreves for denne Manager-rettelsen.
-
-Det oppdaterte Python-bibliotekets kildekode og installasjons-wheel er
-inkludert under vendor/. Bibliotekets eksisterende API og protokoll er
-beholdt. Den nye funksjonen er et tillegg.
-Original Manager-UI og Windows-bygget er ikke testet på fysisk PC/ESP32
-i dette miljøet; passiv UDP, parsing og kompatibilitet er testet lokalt.
+AppUserModelID beholdes uendret. Ikonfilen er den originale ELink.ico
+fra tidligere. Inneholder 16–256 pikslers ikoner, med ni størrelser.
+Windows-oppgavelinjen kan ikke testes fra dette Linux-miljøet.
