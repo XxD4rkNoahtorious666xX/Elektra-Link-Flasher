@@ -1,16 +1,23 @@
-E-Link Manager – oppgavelinjeikon
+E-Link Manager - bygge- og installasjonsrettelse
 
-1. Kopier ELink.ico og app_icon.py til Manager-prosjektet, samme mappe som main.py.
-   Erstatt app_icon.py. Ingen endringer i main.py eller versjonsnummer kreves.
-2. Lukk Manager og kjør build.bat på nytt. Installer den nye Setup-filen.
-   Den eksisterende build.bat fra Manager 2.2 inkluderer allerede disse
-   PyInstaller-argumentene når ELink.ico finnes:
-       --icon=ELink.ico --add-data=ELink.ico;.
-   Den kopierer også ELink.ico til dist-mappen. Hvis du bruker et eget
-   byggeskript, må ikonargumentene være med i det.
-3. Hvis Windows viser et gammelt ikon på en festet snarvei, fjern programmet
-   fra oppgavelinjen. Åpne den nyinstallerte Manager og fest den på nytt.
+1. Lukk Manager.
+2. Erstatt build.bat og installer.iss i elink-flasher-prosjektet.
+3. Kjør build.bat.
+4. Kjør Output\E-Link_Manager_Setup.exe, altså det nye bygget.
+5. Start Manager.
 
-AppUserModelID beholdes uendret. Ikonfilen er den originale ELink.ico
-fra tidligere. Inneholder 16–256 pikslers ikoner, med ni størrelser.
-Windows-oppgavelinjen kan ikke testes fra dette Linux-miljøet.
+EXE: dist\Elektra E-Link Manager\Elektra E-Link Manager.exe
+Installer: Output\E-Link_Manager_Setup.exe
+Installert EXE: %LOCALAPPDATA%\Programs\Elektra\E-Link Manager\Elektra E-Link Manager.exe
+
+AppId, installasjonsmappe, synlig programnavn og versjon 2.2.0 beholdes.
+Byggingen krever nå ELink.ico og kontrollerer at forventet EXE finnes.
+Inno Setup inkluderer EXE eksplisitt, slik at manglende fil er en byggefeil.
+Originalt filnavn på EXE beholdes for kompatibilitet med eldre Launcher-oppsett.
+Ikonrettelsen i main.py/app_icon.py må ligge i prosjektet før bygging.
+
+Hvis en separat GitHub Actions-workflow kjører PyInstaller direkte, må også
+den bruke --name "Elektra E-Link Manager" og samme dist-mappe. Denne ZIP-en
+inneholder kun de to innsendte byggefilene, ikke GitHub-workflowen.
+
+Kontrollert filnavn og stier statisk. Windows-bygg er ikke kjørt her.
