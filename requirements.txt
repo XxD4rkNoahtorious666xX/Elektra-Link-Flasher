@@ -2,4 +2,8 @@ PySide6>=6.7,<7
 esptool==4.8.1
 pyserial==3.5
 zeroconf>=0.132,<1
-elektra-elink>=0.3.1,<0.4
+
+# E-Link is published on GitHub Releases, not PyPI.
+# CPython Windows x64: local Manager (3.13) and GitHub Actions (3.12).
+elektra-elink @ https://github.com/XxD4rkNoahtorious666xX/ELink-library/releases/download/v0.3.1/elektra_elink-0.3.1-cp312-cp312-win_amd64.whl ; python_version == "3.12"
+elektra-elink @ https://github.com/XxD4rkNoahtorious666xX/ELink-library/releases/download/v0.3.1/elektra_elink-0.3.1-cp313-cp313-win_amd64.whl ; python_version == "3.13"
