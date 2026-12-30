@@ -1,764 +1,295 @@
-# E-Link – brukermanual
+# E-Link Manager
+**Brukermanual · Elektra**
 
-**For Python, C++ og ESP32 · E-Link 0.3-serien**
+E-Link Manager er et Windows-program for å installere, konfigurere og finne E-Link-enheter. Programmet samler firmwareinstallasjon, nettverksoppdagelse, konfigurasjon over USB og lokalnett, seriell feilsøking og nedlasting av E-Link-bibliotek i ett grensesnitt.
 
-E-Link er Elektras kommunikasjonsbibliotek for programmer og enheter som skal kommunisere med hverandre over et lokalt nettverk. Biblioteket gir hver deltaker en unik **E-Link-ID** og sørger for at deltakerne finner hverandre og etablerer TCP-tilkoblinger. Programmet trenger normalt ikke å kjenne IP-adressen til den andre enheten.
+Du trenger ikke kunne programmere en ESP32 for å ta i bruk en ferdig E-Link-enhet.
 
-Denne manualen beskriver det nye, bytes-baserte biblioteket, med utgangspunkt i kildekoden til 0.3.0. Bruk samme protokollgenerasjon på alle enhetene; den eldre JSON-baserte 0.2-serien er ikke kompatibel.
+## 1. Hva brukes E-Link Manager til?
 
-## Innhold
-
-1. [Hva gjør E-Link?](#1-hva-gjør-e-link)
-2. [Slik fungerer nettverket](#2-slik-fungerer-nettverket)
-3. [Installasjon](#3-installasjon)
-4. [Kom i gang](#4-kom-i-gang)
-5. [Bruk i et Python-program](#5-bruk-i-et-python-program)
-6. [Tekst, kommandoer og JSON](#6-tekst-kommandoer-og-json)
-7. [Binærdata og filoverføring](#7-binærdata-og-filoverføring)
-8. [Bruk på ESP32](#8-bruk-på-esp32)
-9. [Tilkoblinger og feilhåndtering](#9-tilkoblinger-og-feilhåndtering)
-10. [Funksjonsoversikt](#10-funksjonsoversikt)
-11. [Nettverksinnstillinger og feilsøking](#11-nettverksinnstillinger-og-feilsøking)
-
-## 1. Hva gjør E-Link?
-
-E-Link kan brukes når to eller flere programmer, PC-er eller mikrokontrollere skal utveksle informasjon. Tenk på det som TCP med automatisk oppdagelse og tilkobling via navn.
-
-| E-Link håndterer | Programmet ditt håndterer |
+| Oppgave | Hva Manageren gjør |
 |---|---|
-| Oppdagelse av enheter med UDP-broadcast | Hva en kommando betyr |
-| Kobling mellom E-Link-ID og nettverksadresse | Formatet på data som sendes |
-| Opprettelse av TCP-forbindelser | Hvor en melding eller fil begynner og slutter |
-| Toveis kommunikasjon på samme forbindelse | Hva mottakeren skal gjøre med dataene |
-| Automatisk gjentilkobling til ønskede enheter | Kvittering, filnavn og gjenopptak av avbrutt overføring |
-| Oversikt over aktive og ønskede forbindelser | Visning og behandling av enhetsstatus |
+| Klargjøre en ny ESP32 | Identifiserer brikken, henter kompatibel firmware og installerer den over USB. |
+| Endre innstillinger | Åpner enhetens eget webgrensesnitt, også over USB uten Wi-Fi når firmwaren støtter dette. |
+| Finne enheter | Viser E-Link-enheter som annonserer seg på lokalnettet, også uten TCP-forbindelse til Manageren. |
+| Kontrollere et oppsett | Gir tilgang til enhetsinformasjon, nettverksinnstillinger og enhetens konfigurasjon. |
+| Feilsøke | Viser seriell logg og resultatet av firmwareinstallasjonen. |
+| Utvikle nye E-Link-programmer | Laster ned Python-bibliotek og C++-kildepakker fra E-Link-utgivelser på GitHub. |
 
-**E-Link bestemmer ikke innholdet i kommunikasjonen.** Du kan sende tekst, boolske verdier kodet som bytes, JSON, sensorverdier, bilder, lydfiler og andre binærdata. JSON er bare ett mulig format.
+### Hvordan henger E-Link sammen?
 
-### Eksempler i Elektra-systemet
+- **E-Link-biblioteket** håndterer nettverksoppdagelse, forbindelser og meldinger mellom E-Link-programmer og enheter.
+- **E-Link-firmware** er programvaren som kjører på ESP32 og gjør kortet til en selvstendig E-Link-enhet.
+- **E-Link Manager** brukes til å installere og administrere enhetene.
+- **Elektra Launcher** brukes til å installere og oppdatere PC-programmer, deriblant Manager.
 
-- EKS Client finner EKS Server uten å ha serverens IP-adresse lagret i konfigurasjonen.
-- En RFID-leser på ESP32 sender en kort-ID til EKS Server, som velger en sang eller utfører en handling.
-- Et knappetrykk på en ESP32 sendes til en annen ESP32 som styrer en utgang.
-- EKS Server sender en kommando til Elektra Light Controller.
-- Et PC-program sender en MP3-fil til et annet program som skal lagre den.
+Manageren er **ikke en sentral server** som alle enhetene må være koblet til. E-Link-enheter kan kommunisere med hverandre direkte, for eksempel en ESP32 med en knapp som sender en melding til EKS Server. Når enhetene er konfigurert, kan Manageren lukkes uten at dette i seg selv stopper kommunikasjonen mellom dem.
 
-Dette er eksempler på hva programmer kan implementere med biblioteket. E-Link selv inneholder ikke musikkavspilling, GPIO-mapping eller lysstyring.
+## 2. Før du begynner
 
-## 2. Slik fungerer nettverket
+Du trenger:
 
-```mermaid
-flowchart LR
-    A["EKS Client"] <-->|TCP / bytes| B["EKS-Server"]
-    C["ESP32-RFID"] <-->|TCP / bytes| B
-    D["ESP32-Lys"] <-->|TCP / bytes| B
-    A -.-> U["UDP-broadcast: enheter annonserer ID og TCP-port"]
-    B -.-> U
-    C -.-> U
-    D -.-> U
-```
+- En Windows-PC med E-Link Manager installert.
+- En ESP32, ESP32-S3 eller ESP32-C3 som har en kompatibel E-Link-firmwareutgivelse, dersom du skal installere firmware.
+- En USB-kabel med dataoverføring og eventuelt driver for kortets USB-til-seriell-brikke.
+- Internett for å laste ned firmware og bibliotek fra GitHub.
+- Tilgang til samme lokalnett som enhetene du vil oppdage over nettverket.
 
-1. Hver deltaker starter E-Link med sin egen unike ID.
-2. Biblioteket annonserer ID og lokal TCP-port via UDP-broadcast.
-3. Andre E-Link-deltakere kan finne IP-adressen og porten ved å lytte på den samme UDP-søkeporten.
-4. Når en deltaker har registrert en ønsket forbindelse med `add_connection()`, prøver E-Link å koble til vedkommende.
-5. Etter en intern identifikasjon over TCP kan begge ender sende og motta bytes.
-6. Hvis forbindelsen brytes, prøver biblioteket på nytt for ID-er som fortsatt er registrert som ønsket.
+Installer Manager via Elektra Launcher dersom programmet er tilgjengelig der, eller bruk Managerens Windows-installasjonsprogram. Start deretter E-Link Manager fra Start-menyen eller skrivebordet. Det ferdig installerte programmet har med sine nødvendige kjøretidsavhengigheter; du trenger ikke sette opp et eget Python-miljø for vanlig bruk.
 
-Det trengs ingen sentral E-Link-server. En EKS-server kan være en sentral deltaker fordi programmet har den rollen, ikke fordi E-Link krever det.
+## 3. Oversikt over programmet
 
-**Viktig:** Alle deltakere må være på et nettverk der UDP-broadcast når frem, normalt samme lokale subnett. ID-er skiller mellom store og små bokstaver og må være unike.
-
-## 3. Installasjon
-
-### Python på PC
-
-Last ned en passende wheel-fil fra [E-Link-repositoriet på GitHub](https://github.com/XxD4rkNoahtorious666xX/ELink-library/releases), dersom wheels er publisert for din plattform.
-
-En wheel inneholder den kompilerte C++-delen og Python-grensesnittet. Du trenger ikke selv å programmere i C++ for å bruke den.
-
-| Del av filnavn | Betydning |
+| Side | Når bruker du den? |
 |---|---|
-| `cp311` | CPython 3.11 |
-| `cp312` | CPython 3.12 |
-| `cp313` | CPython 3.13 |
-| `win_amd64` | 64-bits Windows (x86-64) |
-| `macosx_..._arm64` | Mac med Apple Silicon |
-| `macosx_..._x86_64` | Intel-Mac |
-| `macosx_..._universal2` | Mac med begge arkitekturer |
-| `manylinux_...` | Linux; velg også riktig prosessorarkitektur |
+| **Installasjon** | Førstegangsinstallasjon eller oppdatering av E-Link-firmware. |
+| **USB-konfigurasjon** | Oppsett av en ESP32 uten nettverk eller endring av nettverksinnstillinger via kabel. |
+| **Nettverk** | Finne E-Link-enheter på lokalnettet. |
+| **Webgrensesnitt** | Endre innstillinger på valgt enhet over USB eller lokalnett. |
+| **Biblioteker** | Laste ned E-Link til egne utviklingsprosjekter. |
+| **Seriell monitor** | Lese meldinger og feillogger fra en USB-tilkoblet enhet. |
+| **Avansert** | Velge bestemte firmwareversjoner, lokale BIN-filer, flashadresser og vedlikeholdsoperasjoner. |
 
-Velg en faktisk publisert fil med riktig versjon, Python-versjon, operativsystem og arkitektur.
+Statuslinjen nederst viser tilstand for USB, seriell monitor, webgrensesnitt, nettverkssøket og tilgjengelige COM-porter. Nettverkstallet viser antall enheter funnet ved siste søk, ikke antall aktive TCP-forbindelser.
 
-**Windows, PowerShell:**
+## 4. Installer E-Link på en ESP32
+
+Dette er den anbefalte fremgangsmåten for en ny enhet.
+
+1. Koble ESP32 til PC-en med USB.
+2. Åpne **Installasjon**.
+3. Velg riktig COM-port. Manager velger automatisk når den kan identifisere en entydig port.
+4. Trykk **Download**.
+5. Vent til installasjonen er ferdig. Ikke koble fra USB under skrivingen.
+6. Gå til **USB-konfigurasjon** for å sette opp enheten.
+
+Manageren identifiserer brikketypen, leser firmwarekatalogen fra GitHub, velger nyeste aktive kompatible utgivelse, laster ned firmwarekomponentene, kontrollerer SHA-256 og oppgitt filstørrelse, skriver filene til riktig flashadresse og starter normalt ESP32 på nytt.
+
+Bruk **Vis detaljer** for å følge installasjonsloggen eller undersøke en feil.
+
+> **Viktig:** Installasjonen kan overskrive eksisterende innstillinger, selv uten at hele flashminnet slettes. Noter eller ta vare på viktig konfigurasjon før du oppdaterer en enhet som er i drift. Sørg for at fysiske utganger og tilkoblede systemer er i sikker tilstand før oppdatering eller testing.
+
+Hvis kortet ikke går inn i programmeringsmodus automatisk, kan enkelte modeller kreve at du holder BOOT inne mens kortet resettes med EN/RESET. Fremgangsmåten varierer med kortet. Slipp BOOT når programmeringsforbindelsen er etablert. Se detaljloggen først.
+
+## 5. Konfigurer en enhet via USB
+
+Bruk USB-konfigurasjon når enheten nettopp er installert, ikke er på Wi-Fi, har feil nettverksinnstillinger eller har en ukjent IP-adresse.
+
+1. Åpne **USB-konfigurasjon**.
+2. Velg COM-port.
+3. Trykk **Koble til**.
+4. Manageren identifiserer enheten og åpner webgrensesnittet automatisk hvis firmware støtter USB-web. Du kan også trykke **Åpne webgrensesnitt**.
+5. Endre aktuelle innstillinger i enhetens eget grensesnitt og lagre på enheten.
+6. Vent ved eventuell omstart. Bruk **Last inn på nytt**, eller koble fra og til på nytt hvis COM-porten forsvinner.
+7. Trykk **Koble fra USB** når arbeidet er ferdig.
+
+### Et typisk førstegangsoppsett
+
+I firmwaregrensesnittet kan du, avhengig av firmwareversjon:
+
+- Angi et beskrivende enhetsnavn og eventuelt vertsnavn.
+- Angi en E-Link-ID som andre E-Link-enheter kan finne og bruke.
+- Velge Wi-Fi-nettverk og skrive inn passord.
+- Angi samme UDP-søkeport som resten av E-Link-systemet (normalt **25001** i Elektra).
+- Sette opp innganger, utganger og meldingsmål, slik firmwaren støtter.
+- Konfigurere administratorpassord.
+
+Lagre innstillingene, og kontroller under **Nettverk** at enheten dukker opp etter at den har koblet seg til Wi-Fi.
+
+**USB krever ikke fungerende Wi-Fi for selve konfigurasjonen.** Manageren formidler webgrensesnittet lokalt over serieforbindelsen. Enheten trenger likevel en fungerende nettverkstilkobling for å kommunisere med andre E-Link-enheter.
+
+Eldre firmware uten USB-webstøtte må oppdateres før dette oppsettet kan brukes. Seriell logging kan fortsatt være tilgjengelig.
+
+## 6. Finn alle E-Link-enheter på nettverket
+
+Åpne **Nettverk** for å se hvilke E-Link-enheter som annonserer seg i lokalnettet.
+
+1. Koble PC og mål-enhetene til et nettverk der lokal UDP-trafikk mellom dem er tillatt.
+2. Kontroller **Søkeport (UDP)**. Standardporten i Manager er **25001**.
+3. Trykk **Oppdater**, og vent til søket avsluttes.
+4. La **Automatisk oppdatering** stå på dersom du vil ha jevnlige søk. Manageren forsøker å søke omtrent hvert 15. sekund.
+5. Velg en enhet for å se opplysningene. Bruk **Åpne webgrensesnitt** hvis enheten tilbyr et bekreftet webgrensesnitt.
+
+### Hva oppdages?
+
+E-Link-biblioteket lytter etter E-Link-annonseringer over UDP. Dette gjør at Manageren kan finne både ESP32-er og PC-programmer som EKS Server og Client, forutsatt at de sender kompatible annonseringer.
+
+Enhetene trenger ikke være koblet til Manageren. De kan være koblet til hverandre, ha en aktiv TCP-forbindelse til et annet program eller ikke ha noen TCP-forbindelser i det hele tatt.
+
+| Felt | Betydning |
+|---|---|
+| Navn | Enhetens visningsnavn, eller E-Link-ID når annet navn ikke er tilgjengelig. |
+| E-Link-ID | Identiteten som brukes i E-Link-kommunikasjon. |
+| IP-adresse | Enhetens IPv4-adresse. |
+| Vertsnavn | Nettverksnavnet som rapporteres av enheten. |
+| Brikke | Rapporterende maskinvare, for eksempel ESP32. |
+| Firmware | Enhetens rapporterte firmwareversjon. |
+| Status | Status fra siste oppdagelse eller tilgjengelig enhetsinformasjon. |
+
+PC-programmer uten HTTP-grensesnitt kan ha tomme felt for brikke, vertsnavn og firmware. Det er normalt. De kan fortsatt vises som **E-Link oppdaget**, uten at knappen for webgrensesnitt er aktiv.
+
+### Hvis en enhet ikke vises
+
+- Kontroller at programmet eller ESP32 faktisk kjører og annonserer E-Link.
+- Alle enhetene du vil oppdage via E-Link må bruke den samme UDP-søkeporten som Manager.
+- Sjekk at protokoll-/bibliotekversjonene er kompatible. Managerens passive oppdagelsesfunksjon er innført i bibliotekversjon 0.3.1.
+- Gjentatt søk kan hjelpe hvis broadcast-pakker går tapt.
+- Brannmur, VLAN, gjestenett og Wi-Fi-klientisolasjon kan hindre oppdagelse. Bruk av et annet subnett eller VPN er ingen garanti for at broadcast kommer fram.
+- Manageren bruker også mDNS som alternativ for kompatible eldre ESP-enheter.
+
+Kjenner du IP-adressen til en ESP med E-Link-webgrensesnitt, kan du skrive inn denne og trykke **Finn IP**. Dette forsøker å bekrefte enheten via HTTP; det er ikke en generell søkefunksjon for PC-programmer uten webgrensesnitt.
+
+Oppdagelse er ikke det samme som en fullstendig nettverksinventarliste eller kontinuerlig overvåking av alle TCP-forbindelser. Resultatet bygger på mottatte annonseringer og enhetsinformasjon ved siste søk.
+
+## 7. Endre innstillinger over lokalnettet
+
+For en allerede Wi-Fi-tilkoblet ESP32 trenger du normalt ikke USB.
+
+1. Åpne **Nettverk**.
+2. Velg enheten.
+3. Trykk **Åpne webgrensesnitt**, eller dobbeltklikk på raden.
+4. Logg inn med administratoropplysninger dersom enheten krever det.
+5. Endre og lagre innstillingene i enhetens grensesnitt.
+6. Bruk **Last inn på nytt** hvis siden ikke oppdateres.
+
+Dette er det samme firmwarebaserte webgrensesnittet som brukes over USB. Nøyaktige menyer, funksjoner og lagringsknapper avhenger av firmwareversjonen.
+
+Hvis du endrer Wi-Fi eller IP-innstillinger, kan enheten forsvinne fra oversikten midlertidig. Søk på nytt, eller bruk USB-konfigurasjon dersom forbindelsen ikke kommer tilbake.
+
+## 8. Bruk seriell monitor til feilsøking
+
+Seriell monitor viser meldinger fra ESP32, eksempelvis oppstart, nettverkstilkobling, E-Link-hendelser og feilmeldinger som firmware skriver til serieporten.
+
+1. Koble ESP32 til USB.
+2. Åpne **Seriell monitor**.
+3. Velg COM-port og trykk **Koble til monitor**.
+4. La **Vis seriell logg fortløpende (115200 baud)** stå på.
+5. Gjenskap problemet og les loggen. Bruk **Tøm logg** før en ny test om ønskelig.
+6. Trykk **Koble fra** før flashing eller hvis du skal bytte til en ny USB-konfigurasjonsøkt.
+
+Hvis du allerede har en aktiv kompatibel USB-konfigurasjonsøkt, kan du gå til monitorsiden for å se loggen uten å åpne en ny port.
+
+Bare én applikasjon eller forbindelse bør bruke samme COM-port om gangen. Lukk derfor også eventuelle serielle monitorer i VS Code, PlatformIO eller andre programmer.
+
+## 9. Last ned E-Link-biblioteket
+
+Siden **Biblioteker** er beregnet på utviklere som vil bruke E-Link i egne Python-, C++- eller ESP32-prosjekter. Du trenger ikke laste ned biblioteket for å bruke en vanlig ferdig installert Manager.
+
+1. Åpne **Biblioteker** og vent til GitHub-utgivelsene er hentet.
+2. Velg versjon.
+3. Velg filter, for eksempel **Python (.whl)** eller **C++ / kildekode**.
+4. Velg ønsket fil og trykk **Last ned valgt fil**.
+5. Velg lagringsmappe.
+6. Bruk **Åpne nedlastingsmappe** når nedlastingen er ferdig.
+
+**Oppdater** henter utgivelseslisten på nytt. Forhåndsutgivelser vises når avkryssingen for dette er aktivert. Om listen er tom, kontroller at biblioteket har publiserte GitHub Releases. Filer som bare finnes som Actions-artifacts, er ikke automatisk tilgjengelige her.
+
+SHA-256 kontrolleres for bibliotekfiler når GitHub oppgir en slik kontrollsum.
+
+### Python: installer en wheel-fil
+
+En `.whl`-fil er en ferdig pakket Python-modul. Velg filen som passer Python-versjonen og plattformen i **prosjektets eget miljø**:
+
+| Filendelse i navnet | Typisk målmiljø |
+|---|---|
+| `cp312-cp312-win_amd64.whl` | CPython 3.12, 64-bits Windows |
+| `cp313-cp313-win_amd64.whl` | CPython 3.13, 64-bits Windows |
+
+Åpne PowerShell i utviklingsprosjektet. Hvis prosjektet har et aktivt virtuelt miljø, sjekk versjonen:
 
 ```powershell
-py -0p
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
+python --version
+python -m pip --version
 ```
 
-Installer deretter wheel-filen. Lim inn den fullstendige stien til filen, inkludert `.whl`:
+Eksempel på installasjon av en nedlastet Windows-wheel for Python 3.13:
 
 ```powershell
-$wheel = Read-Host "Full sti til wheel-filen (inkludert .whl)"
-.\.venv\Scripts\python.exe -m pip install "$wheel"
-.\.venv\Scripts\python.exe -c "from elink import ELink; print('E-Link OK')"
+python -m pip install "C:\sti\til\elektra_elink-0.3.1-cp313-cp313-win_amd64.whl"
+python -m pip show elektra-elink
 ```
 
-**macOS og Linux:**
+Erstatt eksempelstien og filnavnet med den faktiske filen. Bruk `--force-reinstall` bare hvis du med hensikt vil reinstallere samme versjon. Ved «not a supported wheel» må wheel-filen passe Python-versjonen, plattformen og prosessorarkitekturen.
 
-```bash
-python3 --version
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-```
+C++-kildepakker kan pakkes ut og integreres i et C++- eller PlatformIO-prosjekt etter bibliotekets egen brukermanual. En Python-wheel brukes ikke direkte i ESP32-firmware.
 
-Kjør så `python -m pip install /sti/til/fil.whl` med den faktiske wheel-stien. Test med:
+**Nedlasting er ikke installasjon.** Biblioteksiden endrer ikke Python-miljøet ditt, oppdaterer ikke biblioteket som er innebygd i Managerens EXE, og oppdaterer ikke andre Elektra-programmer automatisk.
 
-```bash
-python -c "from elink import ELink; print('E-Link OK')"
-```
+## 10. Avansert flashing
 
-Pakken heter `elektra-elink`, mens den importeres som `elink`. Versjon og installasjonssted vises med `python -m pip show elektra-elink` i riktig virtuelt miljø.
+Bruk **Avansert** når vanlig installasjon ikke dekker behovet.
 
-Hvis det ikke finnes en wheel til din plattform, kan kildekoden bygges med `python -m pip install .` fra roten av repositoriet, forutsatt at C++17-kompilator og nødvendige byggeavhengigheter er installert.
+### Installer en bestemt firmwareutgave
 
-For ESP32 brukes C++-biblioteket direkte. Se [kapittel 8](#8-bruk-på-esp32).
+1. Velg COM-port.
+2. Kontroller katalogadressen og trykk **Hent katalog**.
+3. Velg ønsket firmwareversjon for riktig brikke.
+4. Trykk **Flash valgt release** og bekreft.
 
-## 4. Kom i gang
+Katalogen angir brikketype, baudrate, filer, flashadresser og SHA-256.
 
-Det raskeste er å teste bibliotekets innebygde kommandolinjeverktøy. Åpne to terminaler der E-Link er installert, eventuelt på to forskjellige PC-er på samme nett.
+### Installer lokale BIN-filer
 
-**Terminal 1 – mottaker:**
+1. Velg korrekt COM-port, brikketype og baudrate.
+2. Trykk **Legg til BIN** for hver fil.
+3. Oppgi den nøyaktige flashadressen fra firmwarebygget for hver fil.
+4. Kontroller filene og adressene. Velg **Flash lokale filer** og bekreft.
 
-```bash
-python -m elink EKS-Server --search-port 25001 --connect-port 15000
-```
+Ikke gjett flashadressene. En komplett firmwarepakke kan bestå av bootloader, partisjonstabell, applikasjon og andre komponenter. Adressene avhenger av brikke og byggekonfigurasjon.
 
-**Terminal 2 – klient:**
+**Les enhetsinfo** kjører en identifikasjonsoperasjon. **Slett flashminne** og **Slett hele flashminnet først** brukes bare når det er nødvendig: de kan fjerne all firmware, Wi-Fi-innstillinger og andre lagrede data. Sørg for å ha korrekt firmware og konfigurasjon tilgjengelig før du gjør dette.
 
-```bash
-python -m elink EKS-Client EKS-Server --search-port 25001 --connect-port 15002
-```
+## 11. Eksempel: sette en E-Link-knapp i drift
 
-På Windows kan du bruke `.\.venv\Scripts\python.exe` i stedet for `python` dersom miljøet ikke er aktivert.
+Dette eksempelet illustrerer en mulig arbeidsflyt, forutsatt firmware med støtte for innganger og meldingsmål.
 
-Begge skal etter noen sekunder vise at forbindelsen er opprettet og begynne å utveksle testtekst. Stopp med Ctrl+C. Prøv deretter å starte serveren igjen for å se automatisk gjentilkobling.
+1. Installer E-Link på en ESP32 fra **Installasjon**.
+2. Åpne enheten i **USB-konfigurasjon**, gi den en unik ID, for eksempel `Kontor-Knapp-01`, og konfigurer Wi-Fi.
+3. Sett søkeporten til 25001 dersom det er porten resten av E-Link-systemet bruker.
+4. Sett opp en inngang med riktig GPIO og ønsket knappetype i firmwaregrensesnittet. Angi mottakerens E-Link-ID og den meldingstypen mottakeren forventer.
+5. Start EKS Server eller et annet kompatibelt mottakerprogram.
+6. Gå til **Nettverk**. Kontroller at både knappen og mottakeren vises.
+7. Test mot et ufarlig testmål, og les seriell logg eller mottakerens logg for å bekrefte at meldingen kommer fram.
+8. Når oppsettet fungerer, kan Manageren kobles fra. Enhetene kommuniserer direkte så lenge de er i drift og nettverket fungerer.
 
-Eksemplene i denne manualen bruker UDP-port **25001**. Standardverdien i biblioteket er **15001**. Du kan bruke begge, men velg samme søkeport på alle deltakerne. TCP-portene kan være ulike; på samme PC må de være ulike hvis flere instanser kjører samtidig.
+Synlighet i nettverkslisten beviser at annonsering er mottatt, ikke at den valgte kommandoen eller TCP-forbindelsen fungerer.
 
-**Tips:** To PC-er på samme lokalnett er den mest representative testen. På én PC kan håndteringen av lokale broadcasts variere mellom operativsystemer. På Linux kan du prøve å legge til `--broadcast-ip 127.255.255.255` i begge kommandoene for en lokal test.
+## 12. Vanlige problemer
 
-## 5. Bruk i et Python-program
-
-Følgende to skript er en minimal, fungerende start. De bruker E-Link til å finne hverandre uten konfigurerte IP-adresser.
-
-### Server – motta data
-
-Lagre som `server.py`:
-
-```python
-from elink import ELink
-
-node = ELink("EKS-Server", search_port=25001, connect_port=15000)
-
-with node:
-    print("Serveren er klar")
-    while node.running:
-        result = node.receive(timeout=1)
-        if result is not None:
-            sender, data = result
-            print(f"Fra {sender}: {data!r}")
-```
-
-### Klient – send data
-
-Lagre som `client.py`:
-
-```python
-from elink import ELink
-from time import sleep
-
-node = ELink("EKS-Client", search_port=25001, connect_port=15002)
-node.add_connection("EKS-Server")
-
-with node:
-    while node.running:
-        if node.is_connected("EKS-Server"):
-            if node.send("EKS-Server", b"Hei fra klienten!\n"):
-                print("Data lagt i sendekø")
-        else:
-            print("Venter på EKS-Server")
-
-        # Fjern mottatte data/hendelser fra køen.
-        result = node.receive(timeout=0)
-        if result is not None:
-            print(result)
-        sleep(2)
-```
-
-Kjør `python server.py` i én terminal og `python client.py` i en annen. De kan også startes i motsatt rekkefølge.
-
-### Hva skjer i koden?
-
-- `ELink("EKS-Client")` gir programmet sin egen ID.
-- `add_connection("EKS-Server")` forteller E-Link hvem programmet ønsker kontakt med. Funksjonen venter ikke på forbindelsen.
-- `with node:` starter biblioteket og stopper det når blokken avsluttes.
-- `is_connected()` forteller om forbindelsen er aktiv akkurat nå.
-- `send()` legger bytes i en sendekø. `True` betyr at alle bytes ble akseptert i køen, **ikke** at mottakeren har behandlet dem.
-- `receive(timeout=1)` venter inntil ett sekund på data. Den returnerer avsender-ID og en vilkårlig del av datastrømmen, eller `None`.
-
-Python-versjonen håndterer nettverket i bakgrunnen. I et GUI kan du bruke en mottakertråd, eller jevnlig hente data med `receive_event(timeout=0)` fra en timer. Ikke bruk en blokkerende mottaksfunksjon direkte i GUI-tråden.
-
-## 6. Tekst, kommandoer og JSON
-
-### Tekst og enkle verdier
-
-Send bytes direkte:
-
-```python
-node.send("EKS-Server", b"START")
-node.send("EKS-Server", b"\x01")  # Eksempel på sann (1)
-node.send("EKS-Server", b"\x00")  # Eksempel på usann (0)
-node.send("EKS-Server", "ÆØÅ".encode("utf-8"))
-```
-
-Disse linjene viser alternative dataformater. Avsender og mottaker må være enige om formatet; ikke bland dem i én datastrøm uten å definere hvordan de skal tolkes.
-
-### TCP er en strøm, ikke en meldingskø
-
-Hvis du sender tekst to ganger, kan mottakeren få begge delene samtidig, eller få én del fordelt på flere mottak. For eksempel:
-
-| Avsender | Mulig mottak |
+| Problem | Forsøk dette |
 |---|---|
-| `b"START\n"`, deretter `b"STOPP\n"` | `b"START\nSTOPP\n"` |
-| Samme to sendinger | `b"STA"`, deretter `b"RT\nST"`, deretter `b"OPP\n"` |
+| Ingen COM-port | Prøv en datakabel, annen USB-port og riktig driver. Se etter porten i Enhetsbehandling. |
+| COM-port opptatt | Koble fra i Manager, eller lukk annet program som bruker porten. |
+| Download mislykkes | Åpne detaljloggen. Sjekk internett, kortets programmeringsmodus, USB-forbindelsen og publisert firmware for brikketypen. |
+| Ingen enheter på nettverkssiden | Sjekk felles UDP-port 25001, aktive annonseringer, kompatible bibliotekversjoner og lokale nettverksregler. |
+| En ESP32 vises, men ikke EKS/Client | Kontroller at EKS/Client kjører en kompatibel E-Link-versjon, faktisk starter annonsering og bruker samme søkeport. |
+| Webgrensesnittknappen er deaktivert | Enheten er oppdaget via E-Link, men har ikke et bekreftet HTTP-grensesnitt. Dette er vanlig for PC-programmer. |
+| Websiden åpnes ikke over USB | Sjekk USB-forbindelse og kompatibel firmware. Vent etter omstart og koble til på nytt. |
+| Ingen serielle meldinger | Sjekk riktig COM-port og loggvisning. Firmwaren må sende meldinger på 115200 baud. |
+| Ingen bibliotekutgivelser | Sjekk GitHub Releases, internett og innstillingen for forhåndsutgivelser. |
+| Wheel kan ikke installeres | Sjekk faktisk filsti, Python-versjon og arkitektur. Bruk pip via riktig Python-miljø. |
 
-For tekstkommandoer er det ofte enklest å avslutte hver kommando med linjeskift (`\n`). Mottakeren samler bytes til en hel linje foreligger. Dekod UTF-8 først når hele teksten er samlet.
+### Teknisk kontroll av nettverksoppdagelsen
 
-### JSON som valgfri hjelpefunksjon
+For utviklere som har E-Link 0.3.1 installert i sitt Python-miljø:
 
-JSON passer godt når du vil sende flere verdier i én kommando. Python-biblioteket har en hjelpefunksjon som legger til linjeskift etter hvert JSON-objekt (JSON Lines):
-
-```python
-ok = node.send_json("EKS-Server", {
-    "command": "spill_sang",
-    "song": "velkommen.mp3",
-    "volume": 60
-})
+```powershell
+python -c "from elink import discover_peers; print(discover_peers(25001, 15))"
 ```
 
-Feltnavnene er bare et eksempel. EKS Server må selv implementere hva kommandoen betyr.
+Kommandoen lytter passivt i 15 sekunder. Start mål-enhetene før testen. Det er ikke nødvendig å opprette en E-Link-ID eller en TCP-forbindelse til dem. Hvis den samme listen er ufullstendig utenfor Manager, undersøk nettverket og annonseringene først.
 
-Et komplett Python-program som tar imot JSON-kommandoer:
+## 13. Sikkerhet og avgrensninger
 
-```python
-from elink import ELink, JSONLinesDecoder
+- Bruk Manager og E-Link på et kontrollert lokalnett. Unngå å eksponere enhetens HTTP-grensesnitt eller E-Link-porter direkte mot internett.
+- Aktiver administratorpassord der firmwaren støtter det. Vanlig HTTP og USB-forbindelsen er ikke i seg selv kryptert.
+- Sjekk alltid hvilken enhet du endrer eller flasher. Test fysiske utganger med tilkoblet utstyr i sikker tilstand.
+- Ny firmware, oppdateringer av Manager og bibliotekversjonen som er installert i utviklingsmiljøer er separate ting.
+- Manuell flashing skjer over USB; Manager er ikke dokumentert her som et system for trådløs firmwareoppdatering, fjernstyring over internett eller full TCP-topologikartlegging.
 
-node = ELink("EKS-Server", search_port=25001, connect_port=15000)
-decoders = {}
+## Prosjektreferanser
 
-with node:
-    while node.running:
-        event = node.receive_event(timeout=1)
-        if event is None:
-            continue
+- [E-Link-firmware og utgivelser](https://github.com/XxD4rkNoahtorious666xX/Elektra-Link-Firmware)
+- [E-Link-bibliotek og utgivelser](https://github.com/XxD4rkNoahtorious666xX/ELink-library/releases)
+- [Elektra Launcher](https://github.com/XxD4rkNoahtorious666xX/ElektraLauncher)
 
-        key = (event.sender, event.session)
-
-        if event.kind == "connected":
-            print("Tilkoblet:", event.sender)
-            decoders[key] = JSONLinesDecoder()
-
-        elif event.kind == "disconnected":
-            decoders.pop(key, None)
-            print("Frakoblet:", event.sender)
-
-        elif event.kind == "data":
-            decoder = decoders.setdefault(key, JSONLinesDecoder())
-            try:
-                for command in decoder.feed(event.data):
-                    print(f"Fra {event.sender}: {command}")
-                    # Her kan programmet utføre kommandoen.
-            except ValueError:
-                print("Ugyldig JSON fra", event.sender)
-                # Avbryt strømmen for å unngå tvetydig tolkning.
-                decoders.pop(key, None)
-                node.disconnect(event.sender)
-```
-
-Bruk samme klient som i kapittel 5, men bytt ut `node.send(...)` med `node.send_json(...)`. JSON-mottakeren håndterer oppdeling og sammenslåing av TCP-data og har en egen parser for hver forbindelse.
-
-På C++-siden kan programmet generere samme JSON-format selv, med ett linjeskift etter hvert objekt. Det er ikke et krav å installere et JSON-bibliotek for å bruke E-Link.
-
-## 7. Binærdata og filoverføring
-
-E-Link kan transportere alle byteverdier fra 0 til 255, inkludert nullbytes. Dette gjør det mulig å overføre f.eks. MP3, bilder, måledata og egen binærprotokoll.
-
-```python
-node.send("EKS-Server", bytes([0, 1, 255, 10]))
-```
-
-En fil er også en strøm av bytes. Biblioteket har ikke en innebygd filoverføringsprotokoll. To programmer kan for eksempel avtale:
-
-1. Avsender sender nøyaktig 8 bytes som angir filstørrelsen (big-endian).
-2. Avsender sender filinnholdet i mindre blokker.
-3. Mottaker leser nøyaktig det antallet bytes som størrelsen angir, og lagrer filen.
-4. Mottaker sender en kvittering når filen er ferdig lagret.
-
-Dette gjør det mulig å skille en fil fra resten av strømmen uten JSON.
-
-### Praktisk eksempel – send én fil
-
-Eksemplet under bruker en enkel filprotokoll med kun én fil per forbindelse, maksimal størrelse 100 MiB, lokal fastsatt destinasjon, og en kvittering (`OK\n`). Det støtter ikke pause/gjenopptak, filnavn over nett eller flere samtidige filer på samme forbindelse.
-
-**Mottaker – `fil_mottaker.py`:**
-
-```python
-from pathlib import Path
-from elink import ELink
-
-MAX_FILE = 100 * 1024 * 1024
-DEST = Path("mottatt.mp3")
-TEMP = Path("mottatt.mp3.part")
-node = ELink("FIL-MOTTAKER", search_port=25001, connect_port=15003)
-
-if DEST.exists() or TEMP.exists():
-    raise SystemExit("Fjern eller flytt eksisterende mottaksfil først.")
-
-session = None
-header = bytearray()
-remaining = None
-
-with node:
-    try:
-        with TEMP.open("xb") as output:
-            print("Venter på FIL-SENDER")
-            while True:
-                event = node.receive_event(timeout=30)
-                if event is None:
-                    raise TimeoutError("Ingen data eller hendelser på 30 sekunder")
-
-                if event.sender != "FIL-SENDER":
-                    continue
-
-                if event.kind == "connected":
-                    if session is not None:
-                        raise ConnectionError("Forbindelsen ble erstattet")
-                    session = event.session
-                    continue
-
-                if event.session != session:
-                    continue
-                if event.kind == "disconnected":
-                    raise ConnectionError("Filoverføringen ble avbrutt")
-                if event.kind != "data":
-                    continue
-
-                chunk = event.data
-                if remaining is None:
-                    needed = 8 - len(header)
-                    header.extend(chunk[:needed])
-                    chunk = chunk[needed:]
-                    if len(header) < 8:
-                        continue
-                    remaining = int.from_bytes(header, "big")
-                    if remaining > MAX_FILE:
-                        raise ValueError("Filen er for stor")
-
-                if len(chunk) > remaining:
-                    raise ValueError("Mottok flere bytes enn avtalt")
-                output.write(chunk)
-                remaining -= len(chunk)
-
-                if remaining == 0:
-                    break
-
-        TEMP.rename(DEST)
-        if not node.send("FIL-SENDER", b"OK\n", session=session):
-            raise ConnectionError("Filen er lagret, men kvitteringen feilet")
-        print("Fil lagret:", DEST)
-        print("La programmet kjøre til avsenderen har fått kvittering.")
-        while node.running:
-            node.receive_event(timeout=1)
-
-    finally:
-        TEMP.unlink(missing_ok=True)
-```
-
-**Avsender – `fil_sender.py`:**
-
-```python
-from pathlib import Path
-from time import monotonic, sleep
-from elink import ELink
-
-SOURCE = Path("sang.mp3")
-PEER = "FIL-MOTTAKER"
-node = ELink("FIL-SENDER", search_port=25001, connect_port=15004)
-node.add_connection(PEER)
-
-def send_block(data, session):
-    deadline = monotonic() + 30
-    while node.get_session(PEER) == session:
-        if node.send(PEER, data, session=session):
-            return
-        if monotonic() >= deadline:
-            raise TimeoutError("Sendekøen forble full")
-        sleep(0.02)
-    raise ConnectionError("Forbindelsen ble avbrutt")
-
-with SOURCE.open("rb") as source, node:
-    size = SOURCE.stat().st_size
-    if size > 100 * 1024 * 1024:
-        raise ValueError("Filen er for stor for denne protokollen")
-
-    deadline = monotonic() + 30
-    while (session := node.get_session(PEER)) is None:
-        if monotonic() >= deadline:
-            raise TimeoutError("Fant ikke filmottakeren")
-        sleep(0.1)
-
-    send_block(size.to_bytes(8, "big"), session)
-    while block := source.read(4096):
-        send_block(block, session)
-
-    ack = bytearray()
-    deadline = monotonic() + 30
-    while monotonic() < deadline:
-        event = node.receive_event(timeout=1)
-        if event is None or event.sender != PEER:
-            continue
-        if event.session != session:
-            continue
-        if event.kind == "disconnected":
-            raise ConnectionError("Mistet forbindelse før kvittering")
-        if event.kind == "data":
-            ack.extend(event.data)
-            if not b"OK\n".startswith(ack):
-                raise ValueError("Uventet kvittering")
-            if ack == b"OK\n":
-                print("Mottakeren har bekreftet at filen er lagret.")
-                break
-    else:
-        raise TimeoutError("Mottok ingen kvittering")
-```
-
-Slik tester du:
-
-1. Legg en testfil med navnet `sang.mp3` ved siden av avsenderskriptet.
-2. Start mottaker, deretter avsender.
-3. Vent på kvitteringen før du avslutter mottakeren med Ctrl+C.
-4. Sammenlign originalfilen og `mottatt.mp3`.
-
-Mottakeren oppretter først en midlertidig `.part`-fil og gir den endelig navn etter at alle bytes er mottatt. Arbeid med testfiler i en egen mappe; ikke endre kildefilen mens den sendes, og ikke kjør flere mottakere mot samme fil.
-
-E-Link har begrensede sendekøer og mottakskøer, ikke en egen fast maksimal filstørrelse. Send i f.eks. blokker på 4096 bytes og vent ved full kø. Ved avbrudd må programmet selv bestemme om hele filen skal sendes på nytt. For produksjonsbruk kan du også legge til fil-ID, SHA-256, autentisering og gjenopptak.
-
-## 8. Bruk på ESP32
-
-E-Link kan kjøres direkte på en ESP32 med Arduino-rammeverket. Du kan dermed bruke samme ID-baserte nettverk på PC og mikrokontrollere.
-
-### PlatformIO
-
-Eksempel for et vanlig ESP32 Dev Module-kort. Tilpass kortet til maskinvaren din:
-
-```ini
-[env:esp32]
-platform = espressif32@6.10.0
-board = esp32dev
-framework = arduino
-monitor_speed = 115200
-
-build_unflags = -std=gnu++11
-build_flags = -std=gnu++17
-
-lib_deps =
-    https://github.com/XxD4rkNoahtorious666xX/ELink-library.git
-```
-
-Bruk en commit eller tag med den nye E-Link-koden når du låser produksjonsversjonen. Hvis repositoriet ennå ikke inneholder den nye utgaven, legg bibliotekets kildekode i en egen mappe under prosjektets `lib/` i stedet for GitHub-avhengigheten.
-
-### Eksempel: ESP32 som sender status til EKS Server
-
-Lagre som `src/main.cpp`. Bytt ut Wi-Fi-navn og passord.
-
-```cpp
-#include <Arduino.h>
-#include <WiFi.h>
-#include <ELink.hpp>
-
-elink::Config makeConfig() {
-    elink::Config config;
-    config.id = "ESP32-Test";
-    config.search_port = 25001;
-    config.connect_port = 15000;
-    return config;
-}
-
-elink::ELink node(makeConfig());
-unsigned long lastAttempt = 0;
-unsigned long lastSend = 0;
-
-void setup() {
-    Serial.begin(115200);
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin("DITT_WIFI", "DITT_PASSORD");
-
-    node.add_connection("EKS-Server");
-}
-
-void loop() {
-    if (WiFi.status() != WL_CONNECTED) {
-        if (node.running()) {
-            node.stop();
-        }
-        delay(20);
-        return;
-    }
-
-    if (!node.running()) {
-        if (millis() - lastAttempt >= 5000) {
-            lastAttempt = millis();
-            if (node.start()) {
-                Serial.println("E-Link startet");
-            } else {
-                Serial.println(node.last_error().c_str());
-            }
-        }
-        delay(10);
-        return;
-    }
-
-    node.poll();
-
-    // Send en statuslinje hvert femte sekund.
-    if (millis() - lastSend >= 5000) {
-        lastSend = millis();
-        if (node.is_connected("EKS-Server")) {
-            if (!node.send("EKS-Server", "ESP32 online\n")) {
-                Serial.println("Kunne ikke legge data i sendekø");
-            }
-        }
-    }
-
-    // Les innkomne hendelser uten å blokkere.
-    while (auto event = node.receive_event()) {
-        if (event->kind == elink::EventKind::Data) {
-            Serial.print(event->sender.c_str());
-            Serial.print(": ");
-            Serial.write(
-                reinterpret_cast<const uint8_t*>(event->data.data()),
-                event->data.size()
-            );
-            Serial.println();
-        }
-    }
-
-    delay(10);
-}
-```
-
-Test ved å starte Python-serveren fra kapittel 5, flashe ESP32 og åpne seriell monitor med `pio device monitor`.
-
-Du kan også sende rå sensorverdier eller knappestatus. For binærdata i C++ må bytelengden angis eksplisitt dersom dataene inneholder nullbytes:
-
-```cpp
-const uint8_t status[] = {0x01, 0x00, 0xFF};
-
-node.send(
-    "EKS-Server",
-    std::string_view(
-        reinterpret_cast<const char*>(status),
-        sizeof(status)
-    )
-);
-```
-
-**Forskjell fra Python:** C++-motoren på ESP32 må drives med `node.poll()` regelmessig. Unngå lange blokkerende forsinkelser i hovedløkken. Kall `start()` først når nettverket er tilgjengelig. Wi-Fi-tilkobling og gjentilkobling håndteres av selve ESP32-programmet.
-
-## 9. Tilkoblinger og feilhåndtering
-
-### Ønskede og aktive tilkoblinger
-
-```python
-node.add_connection("ESP32-Lys")
-node.add_connection("EKS-Server")
-
-print(node.get_wanted_connections())
-print(node.get_connections())
-print(node.is_connected("ESP32-Lys"))
-```
-
-| Begrep | Betydning |
-|---|---|
-| Ønsket forbindelse | ID som programmet har bedt E-Link om å holde kontakt med |
-| Aktiv forbindelse | ID som har en etablert forbindelse akkurat nå |
-| Oppdaget enhet | ID som er annonsert via UDP, selv om ingen TCP-forbindelse er etablert |
-
-`get_connections()` viser **bare aktive forbindelser**. Den inneholder også enheter som har koblet til deg på eget initiativ. Det er ikke en liste over alle enheter på lokalnettet. Den verifiserte 0.3.0-utgaven tilbyr ingen offentlig funksjon for å hente alle oppdagede ID-er; for en komplett nettverksoversikt må f.eks. E-Link Manager også ha tilgang til oppdagelsesdata.
-
-Hvis serveren registrerer klienten som ønsket, vil serveren også forsøke å koble til den. Det er som regel tilstrekkelig at én av de to registrerer den andre.
-
-```python
-node.disconnect("ESP32-Lys")
-```
-
-Dette fjerner den lokale ID-en fra ønsket-listen og lukker eventuell aktiv forbindelse. Motparten kan likevel koble til igjen dersom den fortsatt ønsker forbindelsen.
-
-### Tilkoblingshendelser
-
-`receive_event()` gir en mer detaljert oversikt enn `receive()`:
-
-```python
-event = node.receive_event(timeout=0)
-
-if event is not None:
-    if event.kind == "connected":
-        print("Online:", event.sender)
-    elif event.kind == "disconnected":
-        print("Offline:", event.sender)
-    elif event.kind == "data":
-        print("Data:", event.sender, event.data)
-```
-
-En hendelse inneholder `kind`, `sender`, `session` og `data`. Session-ID-en er lokal og endres når en TCP-forbindelse opprettes på nytt.
-
-Velg enten `receive()` eller `receive_event()` som programmets primære mottaksfunksjon. De leser fra samme kø, ikke to uavhengige køer. Tøm mottakskøen regelmessig også i apper som hovedsakelig sender.
-
-### Når en forbindelse blir brutt
-
-- E-Link prøver å opprette ønskede forbindelser på nytt automatisk.
-- Biblioteket bruker TCP keepalive der nettverksplattformen støtter det. Det betyr ikke at gjentilkobling skjer innen en bestemt tid eller at motpartens programlogikk fungerer.
-- Data som er lagt i sendekø, men ikke mottatt før bruddet, kan gå tapt.
-- For en kritisk kommando bør applikasjonen sende en egen kvittering, eventuelt med en unik kommando-ID for å unngå dobbelt utførte handlinger.
-- For en fil eller sammensatt kommando bør mottakeren resette delvis mottatte data ved frakobling.
-
-`get_session()` og det valgfrie `session=`-argumentet gjør det mulig å sikre at en videre sending fortsatt tilhører samme forbindelse:
-
-```python
-session = node.get_session("EKS-Server")
-if session is not None:
-    accepted = node.send("EKS-Server", b"STATUS\n", session=session)
-```
-
-`send()` kan returnere `False` hvis mottakeren ikke er tilkoblet, sendekøen er full, størrelsen overskrider en køgrense eller session-ID-en ikke lenger er gyldig.
-
-## 10. Funksjonsoversikt
-
-### Python
-
-| Funksjon | Resultat / formål |
-|---|---|
-| `ELink(id, ...)` | Opprett en lokal deltaker |
-| `start()` | Start nettverksmotoren; `True` ved ny oppstart |
-| `stop()` | Lukk forbindelser og tøm køer; ønsket-listen beholdes |
-| `add_connection(id)` | Registrer ønsket forbindelse |
-| `disconnect(id)` | Fjern ønsket forbindelse og lukk aktiv forbindelse hvis den finnes |
-| `is_connected(id)` | Sjekk om forbindelsen er aktiv |
-| `get_connections()` | Liste med aktive ID-er |
-| `get_wanted_connections()` | Liste med ønskede ID-er |
-| `get_session(id)` | Session-ID for aktiv forbindelse, ellers `None` |
-| `send(id, data, session=None)` | Legg bytes i sendekø; returnerer boolsk verdi. `session` gis som nøkkelord |
-| `send_json(id, value, session=None)` | Send UTF-8 JSON med linjeskift; valgfri hjelpefunksjon |
-| `receive(timeout=None)` | `(sender, bytes)` eller `None`; hopper over tilkoblingshendelser |
-| `receive_event(timeout=None)` | Hendelse eller `None` |
-| `node.running` | Om motoren kjører |
-| `node.elinkID` | Lokal E-Link-ID |
-| `node.last_error` | Siste registrerte nettverksfeil |
-| `JSONLinesDecoder().feed(data)` | Liste med ferdige JSON-verdier fra mottatte bytes |
-
-Timeout: `None` venter til data/hendelse eller stopp; `0` sjekker uten å vente; et positivt tall angir sekunder.
-
-### C++ / ESP32
-
-```cpp
-#include <ELink.hpp>
-```
-
-C++-biblioteket tilbyr tilsvarende tilkoblingsfunksjoner, med disse viktige forskjellene:
-
-| Funksjon | C++ |
-|---|---|
-| Konfigurasjon og opprettelse | `elink::Config` og `elink::ELink node(config)` |
-| Nettverksbehandling | `node.poll()` (kalles ofte på ESP32) |
-| Send | `node.send(id, std::string_view, session)`; session 0 betyr ingen kontroll |
-| Motta | `node.receive()` gir `std::optional<elink::Message>` |
-| Hendelser | `node.receive_event()` gir `std::optional<elink::Event>` |
-| Mottatte bytes | `event->data` er en `std::string` som kan inneholde nullbytes |
-| Status | `node.running()`, `node.id()`, `node.last_error()` |
-
-På vanlig desktop-C++ finnes også et `DesktopELink`-grensesnitt som driver motoren i bakgrunnen. Konsulter headerne i kildekoden dersom du bygger et rent C++-program på PC.
-
-## 11. Nettverksinnstillinger og feilsøking
-
-### Standardinnstillinger
-
-| Innstilling | Standard | Betydning |
-|---|---:|---|
-| `network_broadcast_ip` | 255.255.255.255 | IPv4-adresse for oppdagelse |
-| `connect_port` | 15000 | Enhetens lokale TCP-lytteport |
-| `search_port` | 15001 | Felles UDP-port for oppdagelse |
-| `broadcast_interval` | 5 s | Intervall mellom UDP-annonser |
-| `connect_timeout` | 2 s | Timeout for forsøk på TCP-tilkobling |
-| `handshake_timeout` | 5 s | Timeout for utveksling av identitet |
-| `keepalive_idle` | 5 s | Ønsket inaktiv tid før TCP keepalive-prober |
-| `keepalive_interval` | 5 s | Ønsket intervall mellom TCP keepalive-prober |
-| `keepalive_count` | 3 | Ønsket antall ubesvarte prober |
-
-Keepalive-innstillinger kan avvike på forskjellige plattformer. C++ bruker `broadcast_ip`, og tidsintervaller for oppdagelse og handshakes har `_ms`-suffiks.
-
-### Standard køgrenser
-
-| Ressurs | PC / Python | ESP32 |
-|---|---:|---:|
-| Maksimalt antall forbindelser (inkludert ventende) | 64 | 4 |
-| Sendekø per mottaker | 1 MiB | 16 KiB |
-| Samlet mottakskø (bytes) | 4 MiB | 24 KiB |
-| Mottakshendelser | 2048 | 128 |
-
-Verdiene kan justeres med `max_connections`, `max_send_bytes`, `max_receive_bytes` og `max_receive_events`. Dette er køgrenser, ikke maksimal filstørrelse eller et løfte om at enheten har tilstrekkelig RAM.
-
-### Vanlige problemer
-
-| Problem | Hva du bør kontrollere |
-|---|---|
-| `No module named elink` | Installer pakken med samme Python som du starter programmet med. |
-| `not a supported wheel on this platform` | Feil Python-versjon, operativsystem eller prosessorarkitektur i wheel-filen. |
-| `Address already in use` | En annen instans bruker porten. Gi lokale TCP-lyttere ulike porter. |
-| `WinError 10013` | Kontroller brannmur, portkonflikt eller reserverte porter. Prøv annen ledig UDP-/TCP-port; alle deltakere må ha samme UDP-søkeport. |
-| Enheten blir ikke tilkoblet | Kontroller ID, felles søkeport, protokollversjon og at UDP-broadcast når fram. |
-| Bare én enhet vises | `get_connections()` viser aktive TCP-forbindelser, ikke alle oppdagede enheter. |
-| `send()` returnerer `False` | Sjekk forbindelse, session og størrelse på data. Del opp store sendinger og vent på ledig kø. |
-| JSON kan ikke leses | Bruk `JSONLinesDecoder` og separate parsere per session. Unngå `json.loads()` direkte på et TCP-mottak. |
-| ESP32 svarer ikke | Kontroller Wi-Fi, `node.start()`, hyppige `node.poll()` og eventuell blokkering i `loop()`. |
-| Enheter på ulike nett finner ikke hverandre | Vanlig UDP-broadcast går normalt ikke mellom subnett, VLAN eller isolerte gjestenett. |
-
-Ved feilsøking bør du tillate innkommende UDP på valgt søkeport og TCP på enhetens lokale lytteport i brannmuren for det betrodde lokalnettet.
-
-### Sikkerhet
-
-E-Link-ID er et navn, ikke en autentisert identitet. Den beskrevne bibliotekutgaven krypterer ikke trafikken og autentiserer ikke motparten. Bruk E-Link på et betrodd lokalnett og ikke videresend portene direkte fra internett. Dersom kommandoer styrer fysisk utstyr eller andre kritiske funksjoner, må programmet validere avsendere og kommandoer samt definere sikker oppførsel ved tapt forbindelse.
-
----
-
-## Kort oppsummert
-
-```python
-from elink import ELink
-
-node = ELink("Min-Enhet", search_port=25001)
-node.add_connection("EKS-Server")
-
-with node:
-    while node.running:
-        result = node.receive(timeout=1)
-        if result is not None:
-            sender, data = result
-            print(sender, data)
-```
-
-**E-Link tar hånd om hvordan enhetene finner og kobler seg til hverandre. Du bestemmer hva de skal kommunisere.**
+*Dokumentasjonen er basert på tilgjengelig Manager-kildekode med USB-web, biblioteksiden og passiv E-Link-oppdagelse (bibliotek 0.3.1), med søkeport 25001. Menyer og firmwarefunksjoner kan variere mellom utgivelser.*
